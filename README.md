@@ -1,13 +1,3 @@
-# PRO 2026 ⚡
-
-# PATRIOTA
-
-- NOVA VERSAO
-```
-apt install wget -y; bash <(wget -qO- raw.githubusercontent.com/heltontz/Pro/main/ssh-plus)
-
-```
-
 # SSHPlus V40 Modern
 
 Reformulação do painel legado com foco em Debian/Ubuntu atuais, manutenção simples e menor risco operacional.
