@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-VERSION="40.2.0"
+VERSION="40.4.0"
 CONF=/etc/sshplus
 DB="$CONF/users.tsv"
 LOG=/var/log/sshplus-v40.log
@@ -9,7 +9,7 @@ C='\033[1;36m'; G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; W='\033[1;37m'; 
 mkdir -p "$CONF"; touch "$DB" "$LOG"; chmod 600 "$DB"; chmod 640 "$LOG"
 log(){ printf '%s | %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 pause(){ echo; read -r -p "ENTER para continuar..." _; }
-header(){ clear; echo -e "${C}╔══════════════════════════════════════════════════════════╗${N}"; echo -e "${C}║${W}                 SSHPLUS • V40.2 MODERN                 ${C}║${N}"; echo -e "${C}╚══════════════════════════════════════════════════════════╝${N}"; }
+header(){ clear; echo -e "${C}+----------------------------------------------------------+${N}"; echo -e "${C}|${W}                 SSHPLUS • V40.4 MODERN                 ${C}|${N}"; echo -e "${C}+----------------------------------------------------------+${N}"; }
 os_name(){ . /etc/os-release; echo "${PRETTY_NAME:-Linux}"; }
 is_xenial(){ . /etc/os-release 2>/dev/null || return 1; [[ ${ID:-} == ubuntu && ${VERSION_ID%%.*} -eq 16 ]]; }
 ssh_service(){ systemctl list-unit-files ssh.service >/dev/null 2>&1 && echo ssh || echo sshd; }
@@ -21,16 +21,25 @@ active_ssh(){ ss -Htn state established 2>/dev/null | awk -v p=":$(ssh_port)" '$
 expired_count(){ local n=0 u e now; now=$(date +%s); while IFS=: read -r u _ uid _; do [[ $uid -lt 1000 || $u == nobody ]] && continue; e=$(chage -l "$u" 2>/dev/null | awk -F': ' '/Account expires/{print $2}'); [[ -n $e && $e != never ]] && { d=$(date -d "$e" +%s 2>/dev/null || echo 0); (( d>0 && d<now )) && ((n++)) || true; }; done </etc/passwd; echo "$n"; }
 dashboard(){
  header
- local mem cpu disk up ip
- mem=$(free -m | awk 'NR==2{printf "%d/%d MB (%.0f%%)",$3,$2,$3*100/$2}')
+ local mem cpu disk up ip port users active expired
+ mem=$(free -m | awk 'NR==2{printf "%d / %d MB (%.0f%%)",$3,$2,$3*100/$2}')
  cpu=$(awk -v RS='' '{u=$2+$4; t=$2+$4+$5; if(t>0) printf "%.0f%%",u*100/t; else print "-"}' /proc/stat)
- disk=$(df -h / | awk 'NR==2{print $3"/"$2" ("$5")"}')
- up=$(uptime -p | sed 's/up //'); ip=$(public_ip)
- echo -e " ${G}Sistema:${N} $(os_name)"
- echo -e " ${G}Kernel:${N}  $(uname -r)   ${G}Uptime:${N} $up"
- echo -e " ${G}IP:${N}      $ip   ${G}SSH:${N} porta $(ssh_port)"
- echo -e " ${G}CPU:${N}     $cpu   ${G}RAM:${N} $mem   ${G}Disco:${N} $disk"
- echo -e " ${G}Usuários:${N} $(user_count)   ${G}SSH ativos:${N} $(active_ssh)   ${G}Expirados:${N} $(expired_count)"
+ disk=$(df -h / | awk 'NR==2{print $3" / "$2" ("$5")"}')
+ up=$(uptime -p 2>/dev/null | sed 's/^up //' || true); [[ -n $up ]] || up=$(awk '{printf "%.0f minutos",$1/60}' /proc/uptime)
+ ip=$(public_ip); port=$(ssh_port); users=$(user_count); active=$(active_ssh); expired=$(expired_count)
+ printf " ${G}%-12s${N} %s\n" "Sistema" "$(os_name)"
+ printf " ${G}%-12s${N} %s\n" "Kernel" "$(uname -r)"
+ printf " ${G}%-12s${N} %s\n" "Uptime" "$up"
+ echo
+ printf " ${G}%-12s${N} %s\n" "IP" "$ip"
+ printf " ${G}%-12s${N} %s\n" "SSH" "porta $port"
+ printf " ${G}%-12s${N} %s\n" "CPU" "$cpu"
+ printf " ${G}%-12s${N} %s\n" "RAM" "$mem"
+ printf " ${G}%-12s${N} %s\n" "Disco" "$disk"
+ echo
+ printf " ${G}%-12s${N} %s\n" "Usuários" "$users"
+ printf " ${G}%-12s${N} %s\n" "SSH ativos" "$active"
+ printf " ${G}%-12s${N} %s\n" "Expirados" "$expired"
  echo
 }
 valid_user(){ [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
@@ -68,14 +77,72 @@ backup(){ header; out="/root/sshplus-backup-$(date +%Y%m%d-%H%M%S).tar.gz"; tar 
 logs(){ header; echo -e "${G}LOGS SSH${N}"; journalctl -u ssh --no-pager -n 40 2>/dev/null || journalctl -u sshd --no-pager -n 40 2>/dev/null || tail -n 40 /var/log/auth.log 2>/dev/null || true; pause; }
 diagnostics(){ header; echo -e "${G}DIAGNÓSTICO${N}"; /usr/lib/sshplus/check-system.sh 2>/dev/null || true; pause; }
 settings(){ header; echo -e "${G}CONFIGURAÇÕES SSH${N}"; echo "Porta atual: $(ssh_port)"; echo "1) Trocar porta SSH  2) Validar sshd_config  3) Reiniciar SSH"; read -r -p "> " o; case $o in 1) read -r -p "Nova porta (1-65535): " p; [[ $p =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || { echo inválida; pause; return; }; cp -a /etc/ssh/sshd_config "/etc/ssh/sshd_config.bak.$(date +%Y%m%d-%H%M%S)"; if is_xenial; then sed -i -E "s/^[#[:space:]]*Port[[:space:]]+[0-9]+/Port $p/" /etc/ssh/sshd_config; grep -Eq "^[[:space:]]*Port[[:space:]]+$p([[:space:]]|$)" /etc/ssh/sshd_config || printf "\nPort %s\n" "$p" >>/etc/ssh/sshd_config; else mkdir -p /etc/ssh/sshd_config.d; if sshd -T 2>/dev/null | grep -q '^include '; then echo "Port $p" >/etc/ssh/sshd_config.d/90-sshplus-port.conf; else sed -i -E "s/^[#[:space:]]*Port[[:space:]]+[0-9]+/Port $p/" /etc/ssh/sshd_config; grep -Eq "^[[:space:]]*Port[[:space:]]+$p([[:space:]]|$)" /etc/ssh/sshd_config || printf "\nPort %s\n" "$p" >>/etc/ssh/sshd_config; fi; fi; sshd -t && restart_ssh; log "ssh-port=$p";;2)sshd -t && echo OK;;3)restart_ssh;;esac; pause; }
+
+legacy_dir=/usr/lib/sshplus/legacy
+legacy_run(){
+ local m="$1"
+ if [[ -x "$legacy_dir/$m" ]]; then clear; "$legacy_dir/$m" || true
+ elif [[ -f "$legacy_dir/$m" ]]; then clear; bash "$legacy_dir/$m" || true
+ else echo "Módulo não instalado: $m"; pause; fi
+}
+legacy_menu(){
+ while true; do
+  header
+  echo -e "${G}MÓDULOS CLÁSSICOS / LEGACY${N}"
+  echo
+  printf " ${C}[01]${N} %-23s ${C}[13]${N} %s\n" "Criar teste" "Banner"
+  printf " ${C}[02]${N} %-23s ${C}[14]${N} %s\n" "Remover usuário" "Tráfego / nload"
+  printf " ${C}[03]${N} %-23s ${C}[15]${N} %s\n" "Monitor online" "Otimizar"
+  printf " ${C}[04]${N} %-23s ${C}[16]${N} %s\n" "Mudar data" "Backup clássico"
+  printf " ${C}[05]${N} %-23s ${C}[17]${N} %s\n" "Alterar limite" "Ferramentas"
+  printf " ${C}[06]${N} %-23s ${C}[18]${N} %s\n" "Mudar senha" "Limiter"
+  printf " ${C}[07]${N} %-23s ${C}[19]${N} %s\n" "Remover expirados" "Menu Tuning"
+  printf " ${C}[08]${N} %-23s ${C}[20]${N} %s\n" "Relatório usuários" "Firewall clássico"
+  printf " ${C}[09]${N} %-23s ${C}[21]${N} %s\n" "Modo de conexão" "Info VPS"
+  printf " ${C}[10]${N} %-23s ${C}[22]${N} %s\n" "Memória SWAP" "CheckUser"
+  printf " ${C}[11]${N} %-23s ${C}[23]${N} %s\n" "Speedtest" "BadVPN / UDPGW"
+  printf " ${C}[12]${N} %-23s ${C}[24]${N} %s\n" "Squid / Proxy" "Mais módulos"
+  echo
+  echo -e " ${C}[0]${N} Voltar"
+  echo; read -r -p "Escolha: " l
+  case "$l" in
+   1|01)legacy_run criarteste;;2|02)legacy_run remover;;3|03)legacy_run sshmonitor;;4|04)legacy_run mudardata;;
+   5|05)legacy_run alterarlimite;;6|06)legacy_run alterarsenha;;7|07)legacy_run expcleaner;;8|08)legacy_run infousers;;
+   9|09)legacy_run conexao;;10)legacy_run swapmemory;;11)legacy_run speedtest;;12)legacy_run instsqd;;
+   13)legacy_run banner;;14)command -v nload >/dev/null && nload || legacy_run trafegototal;;15)legacy_run tuning;;16)legacy_run userbackup;;
+   17)legacy_run utili;;18)legacy_run limit;;19)legacy_run mtuning;;20)legacy_run ddos;;21)legacy_run detalhes;;22)legacy_run checkers;;
+   23)legacy_run menub;;24)legacy_more;;0)return;;*)sleep 1;;esac
+ done
+}
+legacy_more(){
+ while true; do
+  header; echo -e "${G}MAIS MÓDULOS${N}"; echo
+  printf " ${C}[01]${N} %-23s ${C}[09]${N} %s\n" "Adicionar host" "WebSocket"
+  printf " ${C}[02]${N} %-23s ${C}[10]${N} %s\n" "Remover host" "Dropbear / limiter"
+  printf " ${C}[03]${N} %-23s ${C}[11]${N} %s\n" "Reiniciar sistema" "TCP Tweaker"
+  printf " ${C}[04]${N} %-23s ${C}[12]${N} %s\n" "Reiniciar serviços" "ACK Clear"
+  printf " ${C}[05]${N} %-23s ${C}[13]${N} %s\n" "Block Torrent" "Apache2 menu"
+  printf " ${C}[06]${N} %-23s ${C}[14]${N} %s\n" "Bot Telegram" "Webmin"
+  printf " ${C}[07]${N} %-23s ${C}[15]${N} %s\n" "Bot teste" "V2Ray painel"
+  printf " ${C}[08]${N} %-23s ${C}[16]${N} %s\n" "Senha root" "Badvpn PRO"
+  echo; echo -e " ${C}[0]${N} Voltar"; echo; read -r -p "Escolha: " l
+  case "$l" in
+   1|01)legacy_run addhost;;2|02)legacy_run delhost;;3|03)legacy_run reiniciarsistema;;4|04)legacy_run reiniciarservicos;;
+   5|05)legacy_run blockt;;6|06)legacy_run botpro;;7|07)legacy_run botteste;;8|08)legacy_run senharoot;;9|09)legacy_run WebSocket;;
+   10)legacy_run droplimiter;;11)legacy_run tcptweaker.sh;;12)legacy_run ackclear;;13)legacy_run apache2menu;;14)legacy_run webmin.sh;;
+   15)legacy_run painelv2ray;;16)legacy_run badpro;;0)return;;*)sleep 1;;esac
+ done
+}
+
 while true; do
  dashboard
- echo -e " ${C}[1]${N} Criar usuário       ${C}[6]${N} Rede / firewall"
- echo -e " ${C}[2]${N} Listar usuários     ${C}[7]${N} Backup"
- echo -e " ${C}[3]${N} Gerenciar usuário   ${C}[8]${N} Logs SSH"
- echo -e " ${C}[4]${N} Conexões ativas     ${C}[9]${N} Diagnóstico"
- echo -e " ${C}[5]${N} Serviços            ${C}[10]${N} Configurações SSH"
+ printf " ${C}[1]${N} %-22s ${C}[6]${N} %s\n" "Criar usuário" "Rede / firewall"
+ printf " ${C}[2]${N} %-22s ${C}[7]${N} %s\n" "Listar usuários" "Backup"
+ printf " ${C}[3]${N} %-22s ${C}[8]${N} %s\n" "Gerenciar usuário" "Logs SSH"
+ printf " ${C}[4]${N} %-22s ${C}[9]${N} %s\n" "Conexões ativas" "Diagnóstico"
+ printf " ${C}[5]${N} %-22s ${C}[10]${N} %s\n" "Serviços" "Configurações SSH"
+ printf " ${C}[11]${N} %s\n" "Módulos clássicos (BadVPN, Proxy, Tuning...)"
  echo -e " ${C}[0]${N} Sair"
  echo; read -r -p "Escolha: " op
- case $op in 1)create_user;;2)list_users;;3)user_action;;4)connections;;5)services;;6)firewall;;7)backup;;8)logs;;9)diagnostics;;10)settings;;0)exit 0;;*)sleep 1;;esac
+ case $op in 1)create_user;;2)list_users;;3)user_action;;4)connections;;5)services;;6)firewall;;7)backup;;8)logs;;9)diagnostics;;10)settings;;11)legacy_menu;;0)exit 0;;*)sleep 1;;esac
 done

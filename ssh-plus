@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-VERSION=40.2.0
+VERSION=40.4.0
 R='\033[1;31m';G='\033[1;32m';Y='\033[1;33m';C='\033[1;36m';N='\033[0m'
 die(){ echo -e "${R}[x]${N} $*" >&2; exit 1; }; info(){ echo -e "${C}[i]${N} $*"; }; ok(){ echo -e "${G}[OK]${N} $*"; }
 [[ ${EUID:-$(id -u)} -eq 0 ]] || die "Execute: sudo bash ssh-plus"
@@ -28,7 +28,7 @@ CHECK_SRC="$DIR/tools/check-system.sh"
 TMPDIR_V40=""
 # Permite tanto instalação via git clone/ZIP quanto o comando de uma linha via raw.githubusercontent.com.
 if [[ ! -f "$CORE_SRC" || ! -f "$CHECK_SRC" ]]; then
-  info "Instalação remota detectada: baixando componentes V40.2..."
+  info "Instalação remota detectada: baixando componentes V40.4..."
   TMPDIR_V40=$(mktemp -d /tmp/sshplus-v40.XXXXXX)
   trap '[[ -n "${TMPDIR_V40:-}" ]] && rm -rf "$TMPDIR_V40"' EXIT
   mkdir -p "$TMPDIR_V40/v40" "$TMPDIR_V40/tools"
@@ -40,8 +40,24 @@ if [[ ! -f "$CORE_SRC" || ! -f "$CHECK_SRC" ]]; then
   CHECK_SRC="$TMPDIR_V40/tools/check-system.sh"
 fi
 export DEBIAN_FRONTEND=noninteractive
-info "Instalando dependências essenciais..."; apt-get update; apt-get install -y --no-install-recommends openssh-server ca-certificates curl iproute2 procps util-linux tar gzip passwd coreutils
-info "Criando estrutura..."; install -d -m 755 /usr/lib/sshplus /etc/sshplus; install -m 755 "$CORE_SRC" /usr/lib/sshplus/sshplus; install -m 755 "$CHECK_SRC" /usr/lib/sshplus/check-system.sh; touch /etc/sshplus/users.tsv; chmod 600 /etc/sshplus/users.tsv
+info "Instalando dependências essenciais..."; apt-get update; apt-get install -y --no-install-recommends openssh-server ca-certificates curl wget iproute2 procps util-linux tar gzip passwd coreutils bc screen nload net-tools unzip
+info "Criando estrutura..."; install -d -m 755 /usr/lib/sshplus /usr/lib/sshplus/legacy /etc/sshplus;
+# Instala todos os módulos clássicos. Em instalação local usa Modulos/. Em instalação raw baixa o ZIP do repositório.
+LEGACY_SRC="$DIR/Modulos"
+if [[ ! -d "$LEGACY_SRC" ]]; then
+  info "Baixando módulos clássicos..."
+  LEGACY_TMP=$(mktemp -d /tmp/sshplus-legacy.XXXXXX)
+  wget -qO "$LEGACY_TMP/repo.zip" "https://github.com/heltontz/Pro/archive/refs/heads/main.zip" || die "Falha ao baixar módulos clássicos"
+  apt-get install -y --no-install-recommends unzip >/dev/null
+  unzip -q "$LEGACY_TMP/repo.zip" -d "$LEGACY_TMP"
+  LEGACY_SRC=$(find "$LEGACY_TMP" -type d -name Modulos | head -1)
+fi
+[[ -d "$LEGACY_SRC" ]] && cp -a "$LEGACY_SRC"/. /usr/lib/sshplus/legacy/ || die "Pasta Modulos não encontrada"
+chmod -R a+rX /usr/lib/sshplus/legacy
+find /usr/lib/sshplus/legacy -maxdepth 1 -type f -exec chmod 755 {} +
+# Compatibilidade: módulos antigos chamam comandos pelo nome.
+for f in /usr/lib/sshplus/legacy/*; do [[ -f "$f" ]] || continue; n=$(basename "$f"); [[ "$n" == menu ]] && continue; ln -sfn "$f" "/usr/local/sbin/$n" 2>/dev/null || true; done
+ install -m 755 "$CORE_SRC" /usr/lib/sshplus/sshplus; install -m 755 "$CHECK_SRC" /usr/lib/sshplus/check-system.sh; touch /etc/sshplus/users.tsv; chmod 600 /etc/sshplus/users.tsv
 ln -sfn /usr/lib/sshplus/sshplus /usr/local/sbin/sshplus; ln -sfn /usr/lib/sshplus/sshplus /usr/local/sbin/menu
 printf '%s\n' "$VERSION" >/etc/sshplus/version
 # Expiração de contas é aplicada nativamente por chage/useradd -e. Nenhum daemon extra necessário.
@@ -54,4 +70,4 @@ elif systemctl enable sshd >/dev/null 2>&1; then
 else
   service ssh restart 2>/dev/null || service sshd restart
 fi
-ok "SSHPlus V40.2 instalado ($ARCH)."; echo; echo "Comandos: sshplus  ou  menu"; echo "Diagnóstico: /usr/lib/sshplus/check-system.sh"; echo; /usr/lib/sshplus/check-system.sh || true
+ok "SSHPlus V40.4 instalado ($ARCH)."; echo; echo "Comandos: sshplus  ou  menu"; echo "Diagnóstico: /usr/lib/sshplus/check-system.sh"; echo; /usr/lib/sshplus/check-system.sh || true
