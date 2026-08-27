@@ -4,7 +4,7 @@
 
 - NOVA VERSAO
 ```
-apt install wget -y; bash <(wget -qO- raw.githubusercontent.com/heltontz/PR0/main/ssh-plus)
+apt install wget -y; bash <(wget -qO- raw.githubusercontent.com/heltontz/Pro/main/ssh-plus)
 
 ```
 
