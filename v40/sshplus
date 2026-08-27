@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Euo pipefail
-VERSION="40.5.0"
+VERSION="40.6.0"
 CONF=/etc/sshplus
 DB="$CONF/users.tsv"
 LOG=/var/log/sshplus-v40.log
@@ -12,7 +12,7 @@ pause(){ echo; read -r -p "ENTER para continuar..." _; }
 header(){
  clear
  printf "%b+----------------------------------------------------------+%b\n" "$C" "$N"
- printf "%b|%b%58s%b|%b\n" "$C" "$W" "SSHPLUS • V40.5 MODERN" "$C" "$N"
+ printf "%b|%b%58s%b|%b\n" "$C" "$W" "SSHPLUS • V40.6 MODERN" "$C" "$N"
  printf "%b+----------------------------------------------------------+%b\n" "$C" "$N"
 }
 menu_row(){ local n1="$1" t1="$2" n2="${3:-}" t2="${4:-}"; if [[ -n "$n2" ]]; then printf " %b[%2s]%b %-27s %b[%2s]%b %s\n" "$C" "$n1" "$N" "$t1" "$C" "$n2" "$N" "$t2"; else printf " %b[%2s]%b %s\n" "$C" "$n1" "$N" "$t1"; fi; }
@@ -92,45 +92,22 @@ legacy_run(){
  else echo "Módulo não instalado: $m"; pause; fi
 }
 legacy_menu(){
- while true; do
-  header
-  echo -e "${G}MÓDULOS CLÁSSICOS / LEGACY${N}"
-  echo
-  menu_row 01 "Criar teste" 13 "Banner"
-  menu_row 02 "Remover usuário" 14 "Tráfego / nload"
-  menu_row 03 "Monitor online" 15 "Otimizar"
-  menu_row 04 "Mudar data" 16 "Backup clássico"
-  menu_row 05 "Alterar limite" 17 "Ferramentas"
-  menu_row 06 "Mudar senha" 18 "Limiter"
-  menu_row 07 "Remover expirados" 19 "Menu Tuning"
-  menu_row 08 "Relatório usuários" 20 "Firewall clássico"
-  menu_row 09 "Modo de conexão" 21 "Info VPS"
-  menu_row 10 "Memória SWAP" 22 "CheckUser"
-  menu_row 11 "Speedtest" 23 "BadVPN / UDPGW"
-  menu_row 12 "Squid / Proxy" 24 "Mais módulos"
-  echo
-  echo -e " ${C}[0]${N} Voltar"
-  echo; read -r -p "Escolha: " l
-  case "$l" in
-   1|01)legacy_run criarteste;;2|02)legacy_run remover;;3|03)legacy_run sshmonitor;;4|04)legacy_run mudardata;;
-   5|05)legacy_run alterarlimite;;6|06)legacy_run alterarsenha;;7|07)legacy_run expcleaner;;8|08)legacy_run infousers;;
-   9|09)legacy_run conexao;;10)legacy_run swapmemory;;11)legacy_run speedtest;;12)legacy_run instsqd;;
-   13)legacy_run banner;;14)command -v nload >/dev/null && nload || legacy_run trafegototal;;15)legacy_run tuning;;16)legacy_run userbackup;;
-   17)legacy_run utili;;18)legacy_run limit;;19)legacy_run mtuning;;20)legacy_run ddos;;21)legacy_run detalhes;;22)legacy_run checkers;;
-   23)legacy_run menub;;24)legacy_more;;0)return;;*)sleep 1;;esac
- done
+ # Mantido como alias: na V40.6 o menu clássico voltou a ser o menu principal.
+ return 0
 }
+
 legacy_more(){
  while true; do
-  header; echo -e "${G}MAIS MÓDULOS${N}"; echo
-  menu_row 01 "Adicionar host" 09 "WebSocket"
-  menu_row 02 "Remover host" 10 "Dropbear / limiter"
-  menu_row 03 "Reiniciar sistema" 11 "TCP Tweaker"
-  menu_row 04 "Reiniciar serviços" 12 "ACK Clear"
-  menu_row 05 "Block Torrent" 13 "Apache2 menu"
-  menu_row 06 "Bot Telegram" 14 "Webmin"
-  menu_row 07 "Bot teste" 15 "V2Ray painel"
-  menu_row 08 "Senha root" 16 "Badvpn PRO"
+  header
+  echo -e "${G}MAIS MÓDULOS${N}"; echo
+  printf " ${C}[01]${N} %-25s  ${C}[09]${N} %s\n" "Adicionar host" "WebSocket"
+  printf " ${C}[02]${N} %-25s  ${C}[10]${N} %s\n" "Remover host" "Dropbear / limiter"
+  printf " ${C}[03]${N} %-25s  ${C}[11]${N} %s\n" "Reiniciar sistema" "TCP Tweaker"
+  printf " ${C}[04]${N} %-25s  ${C}[12]${N} %s\n" "Reiniciar serviços" "ACK Clear"
+  printf " ${C}[05]${N} %-25s  ${C}[13]${N} %s\n" "Block Torrent" "Apache2 menu"
+  printf " ${C}[06]${N} %-25s  ${C}[14]${N} %s\n" "Bot Telegram" "Webmin"
+  printf " ${C}[07]${N} %-25s  ${C}[15]${N} %s\n" "Bot teste" "V2Ray painel"
+  printf " ${C}[08]${N} %-25s  ${C}[16]${N} %s\n" "Senha root" "BadVPN PRO"
   echo; echo -e " ${C}[0]${N} Voltar"; echo; read -r -p "Escolha: " l
   case "$l" in
    1|01)legacy_run addhost;;2|02)legacy_run delhost;;3|03)legacy_run reiniciarsistema;;4|04)legacy_run reiniciarservicos;;
@@ -140,16 +117,51 @@ legacy_more(){
  done
 }
 
-while true; do
- dashboard
- menu_row 1 "Criar usuário" 6 "Rede / firewall"
- menu_row 2 "Listar usuários" 7 "Backup"
- menu_row 3 "Gerenciar usuário" 8 "Logs SSH"
- menu_row 4 "Conexões ativas" 9 "Diagnóstico"
- menu_row 5 "Serviços" 10 "Configurações SSH"
- echo
- menu_row 11 "Módulos clássicos"
- menu_row 0 "Sair"
- echo; read -r -p "Escolha: " op
- case $op in 1)create_user;;2)list_users;;3)user_action;;4)connections;;5)services;;6)firewall;;7)backup;;8)logs;;9)diagnostics;;10)settings;;11)legacy_menu;;0)exit 0;;*)sleep 1;;esac
-done
+modern_menu(){
+ while true; do
+  header
+  echo -e "${G}FERRAMENTAS MODERNAS V40${N}"; echo
+  printf " ${C}[1]${N} %-25s  ${C}[6]${N} %s\n" "Criar usuário" "Rede / firewall"
+  printf " ${C}[2]${N} %-25s  ${C}[7]${N} %s\n" "Listar usuários" "Backup moderno"
+  printf " ${C}[3]${N} %-25s  ${C}[8]${N} %s\n" "Gerenciar usuário" "Logs SSH"
+  printf " ${C}[4]${N} %-25s  ${C}[9]${N} %s\n" "Conexões ativas" "Diagnóstico"
+  printf " ${C}[5]${N} %-25s  ${C}[10]${N} %s\n" "Serviços" "Configurações SSH"
+  echo; echo -e " ${C}[0]${N} Voltar"; echo; read -r -p "Escolha: " op
+  case "$op" in 1)create_user;;2)list_users;;3)user_action;;4)connections;;5)services;;6)firewall;;7)backup;;8)logs;;9)diagnostics;;10)settings;;0)return;;*)sleep 1;;esac
+ done
+}
+
+classic_main(){
+ while true; do
+  dashboard
+  echo -e "${G}MENU PRINCIPAL${N}"; echo
+  # Estrutura original do PR0, com espaçamento fixo e sem contar ANSI na largura.
+  printf " ${C}[01]${N} %-25s  ${C}[12]${N} %s\n" "Criar usuário" "Speedtest"
+  printf " ${C}[02]${N} %-25s  ${C}[13]${N} %s\n" "Criar teste" "Banner"
+  printf " ${C}[03]${N} %-25s  ${C}[14]${N} %s\n" "Remover usuário" "Tráfego"
+  printf " ${C}[04]${N} %-25s  ${C}[15]${N} %s\n" "Monitor online" "Otimizar"
+  printf " ${C}[05]${N} %-25s  ${C}[16]${N} %s\n" "Mudar data" "Backup clássico"
+  printf " ${C}[06]${N} %-25s  ${C}[17]${N} %s\n" "Alterar limite" "Ferramentas"
+  printf " ${C}[07]${N} %-25s  ${C}[18]${N} %s\n" "Mudar senha" "Limiter"
+  printf " ${C}[08]${N} %-25s  ${C}[19]${N} %s\n" "Remover expirados" "Menu Tuning"
+  printf " ${C}[09]${N} %-25s  ${C}[20]${N} %s\n" "Relatório de usuários" "Menu Firewall"
+  printf " ${C}[10]${N} %-25s  ${C}[21]${N} %s\n" "Modo de conexão" "Info VPS"
+  printf " ${C}[11]${N} %-25s  ${C}[22]${N} %s\n" "Criar memória SWAP" "Mais módulos"
+  echo
+  printf " ${Y}[C]${N} %-15s  ${Y}[B]${N} %-15s  ${Y}[V]${N} %s\n" "CheckUser" "BadVPN" "V2Ray"
+  printf " ${G}[N]${N} %s\n" "Ferramentas modernas V40"
+  echo -e " ${C}[0]${N} Sair"; echo
+  read -r -p "Escolha: " op
+  case "$op" in
+   1|01)legacy_run criarusuario;;2|02)legacy_run criarteste;;3|03)legacy_run remover;;4|04)legacy_run sshmonitor;;
+   5|05)legacy_run mudardata;;6|06)legacy_run alterarlimite;;7|07)legacy_run alterarsenha;;8|08)legacy_run expcleaner;;
+   9|09)legacy_run infousers;;10)legacy_run conexao;;11)legacy_run swapmemory;;12)legacy_run speedtest;;
+   13)legacy_run banner;;14)command -v nload >/dev/null 2>&1 && nload || legacy_run trafegototal;;15)legacy_run tuning;;
+   16)legacy_run userbackup;;17)legacy_run utili;;18)legacy_run limit;;19)legacy_run mtuning;;20)legacy_run ddos;;
+   21)legacy_run detalhes;;22)legacy_more;;c|C)legacy_run checkers;;b|B)legacy_run menub;;v|V)legacy_run painelv2ray;;
+   n|N)modern_menu;;0)exit 0;;*)sleep 1;;
+  esac
+ done
+}
+
+classic_main
