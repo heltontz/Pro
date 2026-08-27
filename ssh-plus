@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+VERSION=40.1.0
+R='\033[1;31m';G='\033[1;32m';Y='\033[1;33m';C='\033[1;36m';N='\033[0m'
+die(){ echo -e "${R}[x]${N} $*" >&2; exit 1; }; info(){ echo -e "${C}[i]${N} $*"; }; ok(){ echo -e "${G}[OK]${N} $*"; }
+[[ ${EUID:-$(id -u)} -eq 0 ]] || die "Execute: sudo bash ssh-plus"
+[[ -r /etc/os-release ]] || die "Sistema não identificado"; . /etc/os-release
+case ${ID:-} in
+  debian) [[ ${VERSION_ID%%.*} -ge 9 ]] || die "Requer Debian 9+";;
+  ubuntu) [[ ${VERSION_ID%%.*} -ge 16 ]] || die "Requer Ubuntu 16.04+";;
+  *) command -v apt-get >/dev/null || die "Requer distribuição APT";;
+esac
+LEGACY_XENIAL=0
+if [[ ${ID:-} == ubuntu && ${VERSION_ID%%.*} -eq 16 ]]; then
+  LEGACY_XENIAL=1
+  info "Ubuntu 16.04 Xenial detectado: ativando camada de compatibilidade V40."
+fi
+case $(uname -m) in x86_64|amd64|aarch64|arm64) :;; *) die "Arquitetura não suportada";; esac
+DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+[[ -f "$DIR/v40/sshplus" ]] || die "Arquivos V40 incompletos. Faça git clone do repositório e execute localmente."
+export DEBIAN_FRONTEND=noninteractive
+info "Instalando dependências essenciais..."; apt-get update; apt-get install -y --no-install-recommends openssh-server ca-certificates curl iproute2 procps util-linux tar gzip passwd coreutils
+info "Criando estrutura..."; install -d -m 755 /usr/lib/sshplus /etc/sshplus; install -m 755 "$DIR/v40/sshplus" /usr/lib/sshplus/sshplus; install -m 755 "$DIR/tools/check-system.sh" /usr/lib/sshplus/check-system.sh; touch /etc/sshplus/users.tsv; chmod 600 /etc/sshplus/users.tsv
+ln -sfn /usr/lib/sshplus/sshplus /usr/local/sbin/sshplus; ln -sfn /usr/lib/sshplus/sshplus /usr/local/sbin/menu
+printf '%s\n' "$VERSION" >/etc/sshplus/version
+# Expiração de contas é aplicada nativamente por chage/useradd -e. Nenhum daemon extra necessário.
+sshd -t
+# --now existe no systemctl do Xenial, mas mantemos fallback separado para instalações antigas/minimalistas.
+if systemctl enable ssh >/dev/null 2>&1; then
+  systemctl restart ssh
+elif systemctl enable sshd >/dev/null 2>&1; then
+  systemctl restart sshd
+else
+  service ssh restart 2>/dev/null || service sshd restart
+fi
+ok "SSHPlus V40 instalado."; echo; echo "Comandos: sshplus  ou  menu"; echo "Diagnóstico: /usr/lib/sshplus/check-system.sh"; echo; /usr/lib/sshplus/check-system.sh || true

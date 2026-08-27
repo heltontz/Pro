@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+VERSION="40.1.0"
+CONF=/etc/sshplus
+DB="$CONF/users.tsv"
+LOG=/var/log/sshplus-v40.log
+C='\033[1;36m'; G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; W='\033[1;37m'; N='\033[0m'
+[[ ${EUID:-$(id -u)} -eq 0 ]] || { echo "Execute como root: sudo sshplus"; exit 1; }
+mkdir -p "$CONF"; touch "$DB" "$LOG"; chmod 600 "$DB"; chmod 640 "$LOG"
+log(){ printf '%s | %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
+pause(){ echo; read -r -p "ENTER para continuar..." _; }
+header(){ clear; echo -e "${C}╔══════════════════════════════════════════════════════════╗${N}"; echo -e "${C}║${W}                 SSHPLUS • V40 MODERN                 ${C}║${N}"; echo -e "${C}╚══════════════════════════════════════════════════════════╝${N}"; }
+os_name(){ . /etc/os-release; echo "${PRETTY_NAME:-Linux}"; }
+is_xenial(){ . /etc/os-release 2>/dev/null || return 1; [[ ${ID:-} == ubuntu && ${VERSION_ID%%.*} -eq 16 ]]; }
+ssh_service(){ systemctl list-unit-files ssh.service >/dev/null 2>&1 && echo ssh || echo sshd; }
+restart_ssh(){ local s; s=$(ssh_service); systemctl restart "$s" 2>/dev/null || service "$s" restart; }
+public_ip(){ timeout 3 curl -4fsS https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}'; }
+ssh_port(){ sshd -T 2>/dev/null | awk '$1=="port"{print $2;exit}' || echo 22; }
+user_count(){ awk -F: '$3>=1000 && $1!="nobody"{n++} END{print n+0}' /etc/passwd; }
+active_ssh(){ ss -Htn state established 2>/dev/null | awk -v p=":$(ssh_port)" '$4 ~ p"$"{n++} END{print n+0}'; }
+expired_count(){ local n=0 u e now; now=$(date +%s); while IFS=: read -r u _ uid _; do [[ $uid -lt 1000 || $u == nobody ]] && continue; e=$(chage -l "$u" 2>/dev/null | awk -F': ' '/Account expires/{print $2}'); [[ -n $e && $e != never ]] && { d=$(date -d "$e" +%s 2>/dev/null || echo 0); (( d>0 && d<now )) && ((n++)) || true; }; done </etc/passwd; echo "$n"; }
+dashboard(){
+ header
+ local mem cpu disk up ip
+ mem=$(free -m | awk 'NR==2{printf "%d/%d MB (%.0f%%)",$3,$2,$3*100/$2}')
+ cpu=$(awk -v RS='' '{u=$2+$4; t=$2+$4+$5; if(t>0) printf "%.0f%%",u*100/t; else print "-"}' /proc/stat)
+ disk=$(df -h / | awk 'NR==2{print $3"/"$2" ("$5")"}')
+ up=$(uptime -p | sed 's/up //'); ip=$(public_ip)
+ echo -e " ${G}Sistema:${N} $(os_name)"
+ echo -e " ${G}Kernel:${N}  $(uname -r)   ${G}Uptime:${N} $up"
+ echo -e " ${G}IP:${N}      $ip   ${G}SSH:${N} porta $(ssh_port)"
+ echo -e " ${G}CPU:${N}     $cpu   ${G}RAM:${N} $mem   ${G}Disco:${N} $disk"
+ echo -e " ${G}Usuários:${N} $(user_count)   ${G}SSH ativos:${N} $(active_ssh)   ${G}Expirados:${N} $(expired_count)"
+ echo
+}
+valid_user(){ [[ $1 =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
+create_user(){
+ header; echo -e "${G}CRIAR USUÁRIO SSH${N}"; echo
+ read -r -p "Login: " u; valid_user "$u" || { echo "Login inválido."; pause; return; }; id "$u" &>/dev/null && { echo "Usuário já existe."; pause; return; }
+ read -r -s -p "Senha: " p; echo; [[ ${#p} -ge 6 ]] || { echo "Use pelo menos 6 caracteres."; pause; return; }
+ read -r -p "Validade em dias [30]: " days; days=${days:-30}; [[ $days =~ ^[0-9]+$ && $days -ge 1 ]] || { echo "Dias inválidos."; pause; return; }
+ exp=$(date -d "+$days days" +%F)
+ useradd -m -s /bin/bash -e "$exp" "$u"; echo "$u:$p" | chpasswd
+ printf '%s\t%s\t%s\n' "$u" "$exp" "$(date +%F)" >> "$DB"; log "create user=$u expiry=$exp"
+ echo -e "${G}Criado:${N} $u  ${G}Expira:${N} $exp"; pause
+}
+list_users(){
+ header; echo -e "${G}USUÁRIOS SSH${N}"; printf '%-20s %-12s %-12s\n' LOGIN EXPIRA STATUS; printf '%-20s %-12s %-12s\n' '--------------------' '------------' '------------'
+ local u uid e st; while IFS=: read -r u _ uid _; do [[ $uid -lt 1000 || $u == nobody ]] && continue; e=$(chage -l "$u" 2>/dev/null|awk -F': ' '/Account expires/{print $2}'); [[ $e == never ]] && e='sem limite'; passwd -S "$u" 2>/dev/null|grep -q ' L ' && st='BLOQUEADO' || st='ATIVO'; printf '%-20s %-12s %-12s\n' "$u" "$e" "$st"; done </etc/passwd; pause
+}
+user_action(){
+ header; echo -e "${G}GERENCIAR USUÁRIO${N}"; read -r -p "Login: " u; id "$u" &>/dev/null || { echo "Não encontrado."; pause; return; }
+ echo "1) Alterar senha  2) Alterar validade  3) Bloquear/desbloquear  4) Excluir"; read -r -p "> " op
+ case $op in
+ 1) read -r -s -p "Nova senha: " p; echo; echo "$u:$p"|chpasswd; log "password user=$u";;
+ 2) read -r -p "Dias a partir de hoje: " d; [[ $d =~ ^[0-9]+$ ]] || { echo inválido; pause; return; }; e=$(date -d "+$d days" +%F); chage -E "$e" "$u"; log "expiry user=$u expiry=$e";;
+ 3) passwd -S "$u"|grep -q ' L ' && { usermod -U "$u"; echo Desbloqueado; } || { usermod -L "$u"; pkill -KILL -u "$u" 2>/dev/null || true; echo Bloqueado; }; log "lock-toggle user=$u";;
+ 4) read -r -p "Excluir $u e HOME? [s/N]: " c; [[ $c =~ ^[sS]$ ]] && { userdel -r "$u" 2>/dev/null || userdel "$u"; sed -i "/^${u}[[:space:]]/d" "$DB"; log "delete user=$u"; };;
+ esac; pause
+}
+connections(){ header; echo -e "${G}CONEXÕES SSH ATIVAS${N}"; echo; who; echo; ss -tnp state established 2>/dev/null | grep -E ":$(ssh_port)[[:space:]]" || true; pause; }
+services(){
+ header; echo -e "${G}SERVIÇOS${N}"; echo "1) ssh  2) nginx  3) apache2  4) squid  5) dropbear"; read -r -p "Serviço: " n; case $n in 1)s=ssh;;2)s=nginx;;3)s=apache2;;4)s=squid;;5)s=dropbear;;*)return;;esac
+ systemctl status "$s" &>/dev/null || [[ -x /etc/init.d/$s ]] || { echo "Serviço não instalado."; pause; return; }; systemctl --no-pager --full status "$s" | head -18; echo; echo "[r] reiniciar  [s] iniciar  [p] parar  [ENTER] voltar"; read -r -p "> " a; case $a in r|R)systemctl restart "$s";;s|S)systemctl start "$s";;p|P)systemctl stop "$s";;esac; log "service=$s action=$a"; pause
+}
+firewall(){ header; echo -e "${G}REDE E FIREWALL${N}"; echo; echo "Portas em escuta:"; ss -lntup 2>/dev/null | head -30; echo; if command -v ufw &>/dev/null; then ufw status verbose; elif command -v nft &>/dev/null; then echo "nftables detectado. Use: nft list ruleset"; else echo "Nenhum frontend de firewall detectado."; fi; pause; }
+backup(){ header; out="/root/sshplus-backup-$(date +%Y%m%d-%H%M%S).tar.gz"; tar -czf "$out" /etc/ssh /etc/sshplus /etc/passwd /etc/shadow /etc/group /etc/gshadow 2>/dev/null; chmod 600 "$out"; log "backup=$out"; echo -e "${G}Backup criado:${N} $out"; pause; }
+logs(){ header; echo -e "${G}LOGS SSH${N}"; journalctl -u ssh --no-pager -n 40 2>/dev/null || journalctl -u sshd --no-pager -n 40 2>/dev/null || tail -n 40 /var/log/auth.log 2>/dev/null || true; pause; }
+diagnostics(){ header; echo -e "${G}DIAGNÓSTICO${N}"; /usr/lib/sshplus/check-system.sh 2>/dev/null || true; pause; }
+settings(){ header; echo -e "${G}CONFIGURAÇÕES SSH${N}"; echo "Porta atual: $(ssh_port)"; echo "1) Trocar porta SSH  2) Validar sshd_config  3) Reiniciar SSH"; read -r -p "> " o; case $o in 1) read -r -p "Nova porta (1-65535): " p; [[ $p =~ ^[0-9]+$ && $p -ge 1 && $p -le 65535 ]] || { echo inválida; pause; return; }; cp -a /etc/ssh/sshd_config "/etc/ssh/sshd_config.bak.$(date +%Y%m%d-%H%M%S)"; if is_xenial; then sed -i -E "s/^[#[:space:]]*Port[[:space:]]+[0-9]+/Port $p/" /etc/ssh/sshd_config; grep -Eq "^[[:space:]]*Port[[:space:]]+$p([[:space:]]|$)" /etc/ssh/sshd_config || printf "\nPort %s\n" "$p" >>/etc/ssh/sshd_config; else mkdir -p /etc/ssh/sshd_config.d; if sshd -T 2>/dev/null | grep -q '^include '; then echo "Port $p" >/etc/ssh/sshd_config.d/90-sshplus-port.conf; else sed -i -E "s/^[#[:space:]]*Port[[:space:]]+[0-9]+/Port $p/" /etc/ssh/sshd_config; grep -Eq "^[[:space:]]*Port[[:space:]]+$p([[:space:]]|$)" /etc/ssh/sshd_config || printf "\nPort %s\n" "$p" >>/etc/ssh/sshd_config; fi; fi; sshd -t && restart_ssh; log "ssh-port=$p";;2)sshd -t && echo OK;;3)restart_ssh;;esac; pause; }
+while true; do
+ dashboard
+ echo -e " ${C}[1]${N} Criar usuário       ${C}[6]${N} Rede / firewall"
+ echo -e " ${C}[2]${N} Listar usuários     ${C}[7]${N} Backup"
+ echo -e " ${C}[3]${N} Gerenciar usuário   ${C}[8]${N} Logs SSH"
+ echo -e " ${C}[4]${N} Conexões ativas     ${C}[9]${N} Diagnóstico"
+ echo -e " ${C}[5]${N} Serviços            ${C}[10]${N} Configurações SSH"
+ echo -e " ${C}[0]${N} Sair"
+ echo; read -r -p "Escolha: " op
+ case $op in 1)create_user;;2)list_users;;3)user_action;;4)connections;;5)services;;6)firewall;;7)backup;;8)logs;;9)diagnostics;;10)settings;;0)exit 0;;*)sleep 1;;esac
+done
