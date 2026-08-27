@@ -70,4 +70,4 @@ elif systemctl enable sshd >/dev/null 2>&1; then
 else
   service ssh restart 2>/dev/null || service sshd restart
 fi
-ok "SSHPlus V40.4 instalado ($ARCH)."; echo; echo "Comandos: sshplus  ou  menu"; echo "Diagnóstico: /usr/lib/sshplus/check-system.sh"; echo; /usr/lib/sshplus/check-system.sh || true
+ok "SSHPlus V40.4.1 instalado ($ARCH)."; echo; echo "Comandos: sshplus  ou  menu"; echo "Diagnóstico: /usr/lib/sshplus/check-system.sh"; echo; /usr/lib/sshplus/check-system.sh || true

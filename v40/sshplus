@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-VERSION="40.4.0"
+VERSION="40.4.1"
 CONF=/etc/sshplus
 DB="$CONF/users.tsv"
 LOG=/var/log/sshplus-v40.log
@@ -9,7 +9,7 @@ C='\033[1;36m'; G='\033[1;32m'; Y='\033[1;33m'; R='\033[1;31m'; W='\033[1;37m'; 
 mkdir -p "$CONF"; touch "$DB" "$LOG"; chmod 600 "$DB"; chmod 640 "$LOG"
 log(){ printf '%s | %s\n' "$(date '+%F %T')" "$*" >> "$LOG"; }
 pause(){ echo; read -r -p "ENTER para continuar..." _; }
-header(){ clear; echo -e "${C}+----------------------------------------------------------+${N}"; echo -e "${C}|${W}                 SSHPLUS • V40.4 MODERN                 ${C}|${N}"; echo -e "${C}+----------------------------------------------------------+${N}"; }
+header(){ clear; echo -e "${C}+----------------------------------------------------------+${N}"; echo -e "${C}|${W}                 SSHPLUS • V40.4.1 MODERN                 ${C}|${N}"; echo -e "${C}+----------------------------------------------------------+${N}"; }
 os_name(){ . /etc/os-release; echo "${PRETTY_NAME:-Linux}"; }
 is_xenial(){ . /etc/os-release 2>/dev/null || return 1; [[ ${ID:-} == ubuntu && ${VERSION_ID%%.*} -eq 16 ]]; }
 ssh_service(){ systemctl list-unit-files ssh.service >/dev/null 2>&1 && echo ssh || echo sshd; }
@@ -17,16 +17,16 @@ restart_ssh(){ local s; s=$(ssh_service); systemctl restart "$s" 2>/dev/null || 
 public_ip(){ timeout 3 curl -4fsS https://api.ipify.org 2>/dev/null || hostname -I | awk '{print $1}'; }
 ssh_port(){ sshd -T 2>/dev/null | awk '$1=="port"{print $2;exit}' || echo 22; }
 user_count(){ awk -F: '$3>=1000 && $1!="nobody"{n++} END{print n+0}' /etc/passwd; }
-active_ssh(){ ss -Htn state established 2>/dev/null | awk -v p=":$(ssh_port)" '$4 ~ p"$"{n++} END{print n+0}'; }
+active_ssh(){ local p; p=$(ssh_port 2>/dev/null || echo 22); { ss -Htn 2>/dev/null || netstat -tn 2>/dev/null || true; } | awk -v p=":$p" '$0 ~ /ESTAB|ESTABLISHED/ && $0 ~ p {n++} END{print n+0}'; }
 expired_count(){ local n=0 u e now; now=$(date +%s); while IFS=: read -r u _ uid _; do [[ $uid -lt 1000 || $u == nobody ]] && continue; e=$(chage -l "$u" 2>/dev/null | awk -F': ' '/Account expires/{print $2}'); [[ -n $e && $e != never ]] && { d=$(date -d "$e" +%s 2>/dev/null || echo 0); (( d>0 && d<now )) && ((n++)) || true; }; done </etc/passwd; echo "$n"; }
 dashboard(){
  header
  local mem cpu disk up ip port users active expired
- mem=$(free -m | awk 'NR==2{printf "%d / %d MB (%.0f%%)",$3,$2,$3*100/$2}')
- cpu=$(awk -v RS='' '{u=$2+$4; t=$2+$4+$5; if(t>0) printf "%.0f%%",u*100/t; else print "-"}' /proc/stat)
- disk=$(df -h / | awk 'NR==2{print $3" / "$2" ("$5")"}')
+ mem=$(free -m 2>/dev/null | awk 'NR==2{if($2>0) printf "%d / %d MB (%.0f%%)",$3,$2,$3*100/$2; else print "-"}' || echo '-')
+ cpu=$(awk -v RS='' '{u=$2+$4; t=$2+$4+$5; if(t>0) printf "%.0f%%",u*100/t; else print "-"}' /proc/stat 2>/dev/null || echo '-')
+ disk=$(df -h / 2>/dev/null | awk 'NR==2{print $3" / "$2" ("$5")"}' || echo '-')
  up=$(uptime -p 2>/dev/null | sed 's/^up //' || true); [[ -n $up ]] || up=$(awk '{printf "%.0f minutos",$1/60}' /proc/uptime)
- ip=$(public_ip); port=$(ssh_port); users=$(user_count); active=$(active_ssh); expired=$(expired_count)
+ ip=$(public_ip 2>/dev/null || echo '-'); port=$(ssh_port 2>/dev/null || echo 22); users=$(user_count 2>/dev/null || echo 0); active=$(active_ssh 2>/dev/null || echo 0); expired=$(expired_count 2>/dev/null || echo 0)
  printf " ${G}%-12s${N} %s\n" "Sistema" "$(os_name)"
  printf " ${G}%-12s${N} %s\n" "Kernel" "$(uname -r)"
  printf " ${G}%-12s${N} %s\n" "Uptime" "$up"
