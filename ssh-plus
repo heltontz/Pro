@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-set -Eeuo pipefail
-VERSION=40.4.0
+set -Euo pipefail
+VERSION=40.5.0
 R='\033[1;31m';G='\033[1;32m';Y='\033[1;33m';C='\033[1;36m';N='\033[0m'
 die(){ echo -e "${R}[x]${N} $*" >&2; exit 1; }; info(){ echo -e "${C}[i]${N} $*"; }; ok(){ echo -e "${G}[OK]${N} $*"; }
 [[ ${EUID:-$(id -u)} -eq 0 ]] || die "Execute: sudo bash ssh-plus"
